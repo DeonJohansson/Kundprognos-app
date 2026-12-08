@@ -23,8 +23,9 @@ from views.logic import (
     person_matches,
     scaled_targets,
     sek,
+    visits_per_week,
 )
-from views.repo_io import salesperson_names
+from views.repo_io import load_config, salesperson_names
 from views.sf_client import (
     activity_counts,
     build_authorize_url,
@@ -194,6 +195,7 @@ else:
     start, end = dt.date(today.year, 1, 1), today
 
 targets = scaled_targets(start, end)
+weekly_visits = (load_config().get("weekly_visit_target") or {})
 people = list(names)
 for r in list(opps) + list(tasks):
     owner = (r.get("OwnerName") or "").split(" ")[0]
@@ -206,7 +208,9 @@ else:
     counts["Samtal mål"] = round(targets["calls"], 1)
     counts["Dials mål"] = round(targets["dials"], 1)
     counts["Aktiviteter mål"] = round(targets["activities"], 1)
-    counts["Besök mål"] = round(targets["visits"], 1)
+    counts["Besök mål"] = counts["Säljare"].map(
+        lambda name: round(scaled_targets(start, end, visits_per_week(name, weekly_visits))["visits"], 1)
+    )
     metric = st.segmented_control("Nyckeltal", ["Samtal", "Dials", "Aktiviteter", "Besök"], default="Samtal", key="act_metric")
     metric = metric or "Samtal"
     fig3 = go.Figure()
@@ -221,7 +225,8 @@ else:
     st.dataframe(show, hide_index=True, width="stretch")
     st.caption(
         f"{period.lower()} · {start.isoformat()}–{end.isoformat()} · {targets['days']} arbetsdagar. "
-        f"Mål: {8} samtal/dag, {20} dials/dag, {40} aktiviteter/dag, {6} besök/vecka, samma för alla. "
+        "Mål: 8 samtal/dag, 20 dials/dag och 40 aktiviteter/dag för alla. "
+        "Besök läses från dashboard_config: Thomas 8 per vecka, Darius och Deon 6, övriga 6 om de saknas där. "
         "Samtal är TaskSubtype Call med ämne som börjar på Samtal. Dials är alla Call. "
         "Aktiviteter är Status Completed. Besök är Visit_Report__c utom Teams-möten. "
         "Målet skalas med arbetsdagarna i perioden (besök med arbetsdagar / 5)."

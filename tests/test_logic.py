@@ -20,6 +20,7 @@ from views.logic import (
     person_matches,
     scaled_targets,
     sek,
+    visits_per_week,
     split_sales,
 )
 
@@ -73,6 +74,15 @@ class ActivityTests(unittest.TestCase):
         self.assertFalse(is_msi("Möte", "Call"))
         self.assertTrue(is_dial("Call"))
         self.assertFalse(is_dial("Task"))
+
+    def test_thomas_keeps_eight_visits_from_config(self):
+        weekly = {"Darius Johansson": 6, "Deon Johansson": 6, "Thomas Johansson": 8}
+        self.assertEqual(visits_per_week("Thomas", weekly), 8)
+        self.assertEqual(visits_per_week("Thomas Johansson", weekly), 8)
+        self.assertEqual(visits_per_week("Darius", weekly), 6)
+        self.assertEqual(visits_per_week("Joanna", weekly), 6)
+        thomas = scaled_targets(dt.date(2026, 12, 7), dt.date(2026, 12, 8), visits_per_week_value=8)
+        self.assertAlmostEqual(thomas["visits"], 3.2)
 
     def test_person_match_uses_first_name(self):
         self.assertTrue(person_matches("Darius Johansson", "Darius"))

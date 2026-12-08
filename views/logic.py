@@ -305,14 +305,32 @@ def person_matches(owner: Optional[str], selected: Optional[str]) -> bool:
     return o == s or o.startswith(s + " ") or s.startswith(o + " ")
 
 
-def scaled_targets(start: dt.date, end: dt.date) -> dict:
+def visits_per_week(name: str, weekly: Optional[Mapping] = None) -> float:
+    """Weekly visit target from dashboard_config, otherwise the Strety default of 6.
+
+    Thomas is stored as 8 in weekly_visit_target. Names match on the full name
+    or the first name, so 'Thomas' finds 'Thomas Johansson'.
+    """
+    weekly = weekly or {}
+    raw = (name or "").strip()
+    low = raw.lower()
+    for key, value in weekly.items():
+        label = str(key).strip()
+        key_low = label.lower()
+        if key_low == low or key_low.startswith(low + " ") or low.startswith(key_low + " "):
+            return float(value)
+    return float(VISITS_PER_WEEK)
+
+
+def scaled_targets(start: dt.date, end: dt.date, visits_per_week_value: Optional[float] = None) -> dict:
     days = business_days_between(start, end)
+    per_week = VISITS_PER_WEEK if visits_per_week_value is None else float(visits_per_week_value)
     return {
         "days": days,
         "calls": CALLS_PER_DAY * days,
         "dials": DIALS_PER_DAY * days,
         "activities": ACTIVITIES_PER_DAY * days,
-        "visits": VISITS_PER_WEEK * (days / 5 if days else 0),
+        "visits": per_week * (days / 5 if days else 0),
     }
 
 
