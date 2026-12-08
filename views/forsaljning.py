@@ -256,6 +256,8 @@ with tab1:
     hide0 = st.toggle("Dölj 0 kr-rader", key="hide0")
     if hide0 and len(view):
         view = view[view["TOTAL"].fillna(0) != 0]
+    if len(view) and "TOTAL" in view.columns:
+        view = view.sort_values("TOTAL", ascending=False, kind="mergesort", na_position="last")
     named_total = float(view["TOTAL"].sum()) if len(view) else 0.0
     named_goal = float(view["Total 2026 Goal"].sum()) if len(view) else 0.0
     y25 = float(view["2025 Försäljning"].fillna(0).sum()) if len(view) else 0.0
