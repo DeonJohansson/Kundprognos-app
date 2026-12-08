@@ -142,10 +142,10 @@ if np_now:
     np_cards = [
         {"label": "Nettoresultat", "value": sek(np_now["ytd_np"]),
          "lines": [(f"denna månad {sek(np_now['month_np'])}", "flat"),
-                   ("TB minus rörelse- och finansnetto", "flat")]},
+                   ("Resultat efter finansiella poster (huvudbok)", "flat")]},
         {"label": "NP %", "value": pct(np_now["ytd_pct"]),
          "lines": [(f"denna månad {pct(np_now['month_pct'])}", "flat"),
-                   ("NP / intäkt klass 3", "flat")]},
+                   ("NP / nettoomsättning", "flat")]},
     ]
 elif selected != "Alla":
     np_cards = [
@@ -158,6 +158,9 @@ else:
         {"label": "NP %", "value": "–", "placeholder": True, "lines": [("kräver kostnadsdata", "flat")]},
     ]
 theme.kpi_row(np_cards)
+if np_now:
+    for note in np_now.get("notes") or []:
+        st.caption(note)
 
 with st.expander("Så här är siffrorna räknade"):
     st.markdown(
@@ -173,8 +176,8 @@ with st.expander("Så här är siffrorna räknade"):
     st.markdown(
         "**Tidsvägt mål** är årsbudgeten (eller säljarens kundmål) gånger hur stor del av årets budget som ligger "
         "fram till idag. **GP** är Fortnox täckningsbidrag från tb.json och finns inte per säljare. "
-        "**Nettoresultat** är det täckningsbidraget minus rörelsekostnader (BAS 5–7) och finansiella poster "
-        "(8000–8899) från np.json. Procenten är NP delat med bokförd intäkt i klass 3. "
+        "**Nettoresultat** är resultat efter finansiella poster i huvudboken (konto 3000–8799) från np.json. "
+        "Procenten är NP delat med nettoomsättning (konto 3000–3799). "
         "Saknas np.json står det kvar att kostnadsdata krävs."
     )
 

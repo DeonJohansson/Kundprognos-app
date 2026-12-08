@@ -271,8 +271,9 @@ def np_figures(doc: Optional[Mapping], year: int, through_month: int) -> Optiona
     """YTD and current-month net profit from np.json.
 
     Returns None when the year is missing or any month in the year-to-date window
-    has no NP (TB was not available). Percentages are recomputed from the sums,
-    not averaged. NP% uses class-3 revenue as the denominator, matching np.json.
+    has no NP. Percentages are recomputed from the sums, not averaged.
+    NP% is NP divided by revenue (nettoomsättning). Month notes are returned
+    for any month in the window that has a note.
     """
     if not doc or through_month < 1:
         return None
@@ -290,11 +291,19 @@ def np_figures(doc: Optional[Mapping], year: int, through_month: int) -> Optiona
     current = window[-1]
     month_np = float(current["np"])
     month_revenue = float(current.get("revenue") or 0)
+    notes = []
+    for month in window:
+        text = month.get("note")
+        if not text:
+            continue
+        label = str(month.get("month") or "").strip()
+        notes.append(f"{label}: {text}" if label else str(text))
     return {
         "ytd_np": ytd,
         "ytd_pct": (ytd / revenue * 100) if revenue else None,
         "month_np": month_np,
         "month_pct": (month_np / month_revenue * 100) if month_revenue else None,
+        "notes": notes,
         "updated_at": block.get("updatedAt") or doc.get("updatedAt"),
     }
 

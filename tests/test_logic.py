@@ -140,6 +140,9 @@ class NpTests(unittest.TestCase):
         self.assertAlmostEqual(figures["ytd_pct"], 4)
         self.assertEqual(figures["month_np"], -4)
         self.assertAlmostEqual(figures["month_pct"], -8)
+        self.assertEqual(figures["notes"], [])
+        noted = {"y2026": {"months": [{"np": 1, "revenue": 10, "month": "2026-11", "note": "Engångspost"}]}}
+        self.assertEqual(np_figures(noted, 2026, 1)["notes"], ["2026-11: Engångspost"])
         self.assertIsNone(np_figures(None, 2026, 1))
         self.assertIsNone(np_figures(doc, 2025, 1))
 
