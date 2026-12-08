@@ -13,6 +13,7 @@ from views.logic import (
     classify_stage,
     easter_sunday,
     gap_same_period,
+    np_figures,
     is_dial,
     is_msi,
     opportunity_bucket,
@@ -124,6 +125,26 @@ class GapTests(unittest.TestCase):
         self.assertEqual(gap_same_period(ds, 2026), 120)
         self.assertEqual(gap_same_period(ds, 2026, {"1": "Darius", "2": "Thomas"}, "Darius"), 80)
         self.assertIsNone(gap_same_period(None, 2026))
+
+
+class NpTests(unittest.TestCase):
+    def test_ytd_sums_np_and_recomputes_percent(self):
+        doc = {"y2026": {"months": [
+            {"np": 10, "revenue": 100},
+            {"np": -4, "revenue": 50},
+            {"np": None, "revenue": 10},
+        ]}}
+        self.assertIsNone(np_figures(doc, 2026, 3))
+        figures = np_figures(doc, 2026, 2)
+        self.assertEqual(figures["ytd_np"], 6)
+        self.assertAlmostEqual(figures["ytd_pct"], 4)
+        self.assertEqual(figures["month_np"], -4)
+        self.assertAlmostEqual(figures["month_pct"], -8)
+        self.assertEqual(figures["notes"], [])
+        noted = {"y2026": {"months": [{"np": 1, "revenue": 10, "month": "2026-11", "note": "Engångspost"}]}}
+        self.assertEqual(np_figures(noted, 2026, 1)["notes"], ["2026-11: Engångspost"])
+        self.assertIsNone(np_figures(None, 2026, 1))
+        self.assertIsNone(np_figures(doc, 2025, 1))
 
 
 if __name__ == "__main__":
