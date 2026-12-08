@@ -13,6 +13,7 @@ import json
 
 import numpy as np
 import pandas as pd
+import plotly.graph_objects as go
 import requests
 import streamlit as st
 
@@ -20,14 +21,43 @@ import os as _os
 import sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))
 from views.logic import blank, sek  # noqa: E402
-from views.theme import inject as inject_theme  # noqa: E402
+from views.theme import LAST_YEAR, NAVY, chart_layout, inject as inject_theme  # noqa: E402
 
 DATA_REPO = "DeonJohansson/Kundprognos-2026"
 MISSING_CAT = "Okategoriserad"
 
-FILL = {"lost": "background-color:#f8d7d3;color:#8a1c12", "never": "background-color:#eef1f6;color:#8a93a3",
-        "down": "background-color:#fbe9c6", "new": "background-color:#d6efe0", "grow": "background-color:#e3f3e8",
-        "ok": ""}
+# Muted heatmap. Never-bought is light grey; red is only for categories that were actually lost.
+FILL = {"lost": "background-color:#F6E4E1;color:#7A3E38", "never": "background-color:#F3F5F7;color:#8A97A6",
+        "down": "background-color:#F8F1E3;color:#7A6240", "new": "background-color:#E6F2EB;color:#1F7A4D",
+        "grow": "background-color:#F4F8F5;color:#1C2B3A", "ok": ""}
+PILL = {"Tappad": "background-color:#F6E4E1;color:#7A3E38;font-weight:600",
+        "Minskar": "background-color:#F8F1E3;color:#7A6240;font-weight:600",
+        "Aldrig köpt": "background-color:#F3F5F7;color:#6B7785"}
+GAP_CSS = """
+<style>
+.gap-head { display:flex; justify-content:space-between; align-items:flex-end; gap:24px; margin:4px 0 14px; }
+.gap-head h1 { margin:0; font-size:1.85rem; font-weight:700; letter-spacing:-0.02em; color:#1C2B3A; }
+.gap-head p { margin:6px 0 0; color:#5C6B7A; font-size:0.95rem; max-width:46rem; }
+.gap-time { color:#5C6B7A; font-size:0.84rem; text-align:right; white-space:nowrap; line-height:1.4; }
+.gap-kpi { background:#fff; border:1px solid #E4E8EE; border-radius:12px; padding:14px 16px 12px; min-height:112px; }
+.gap-val { font-size:26px; line-height:1.1; font-weight:700; color:#1C2B3A; font-variant-numeric:tabular-nums; letter-spacing:-0.02em; }
+.gap-lab { margin-top:6px; font-size:12px; letter-spacing:0.04em; text-transform:uppercase; color:#5C6B7A; font-weight:650; }
+.gap-pill { display:inline-block; margin-top:8px; font-size:12px; font-weight:600; padding:2px 8px; border-radius:999px; background:#F4F6F8; color:#1C2B3A; }
+.gap-pill.up { background:#E7F2EC; color:#1F7A4D; }
+.gap-pill.down { background:#F6E4E1; color:#7A3E38; }
+.gap-block { background:#fff; border:1px solid #E4E8EE; border-radius:12px; padding:16px 18px 14px; margin:12px 0 4px; }
+.gap-block .gap-val { font-size:28px; }
+.gap-bar { display:flex; height:10px; border-radius:99px; overflow:hidden; background:#F4F6F8; margin:12px 0 8px; }
+.gap-bar i { display:block; height:100%; }
+.gap-bar .lost { background:#C9857A; }
+.gap-bar .down { background:#D4B483; }
+.gap-split { display:flex; gap:22px; flex-wrap:wrap; font-size:13px; color:#5C6B7A; }
+.gap-split b { color:#1C2B3A; font-weight:650; }
+.gap-dot { display:inline-block; width:8px; height:8px; border-radius:99px; margin-right:6px; }
+.gap-legend { display:flex; flex-wrap:wrap; gap:14px 18px; font-size:12px; color:#5C6B7A; margin:2px 0 8px; }
+.gap-sw { display:inline-block; width:12px; height:12px; border-radius:3px; margin-right:6px; vertical-align:-2px; border:1px solid rgba(28,43,58,0.06); }
+</style>
+"""
 STATUS_TXT = {"lost": "Tappad", "down": "Minskar", "never": "Aldrig köpt", "new": "Ny i år", "grow": "Växer", "ok": "Stabil"}
 
 
@@ -216,8 +246,7 @@ def col_picker(tab, title, cols, fixed, yr):
         st.session_state[key] = ([o for o in opts if o in prev_sel or o not in known] if prev_sel is not None
                                  else [o for o in opts if o not in hidden_default])
         st.session_state[key + "_opts"] = opts
-    with st.popover(f"Välj kolumner ({len(st.session_state[key]) + len(fixed)} av {len(cols)})", icon="⚙️",
-                    width="stretch"):
+    with st.popover(f"Kolumner ({len(st.session_state[key]) + len(fixed)} av {len(cols)})", width="stretch"):
         st.multiselect(f"Visa kolumner i {title}", opts, key=key, format_func=label,
                        help=f"{', '.join(fixed)} visas alltid. Valet gäller direkt för dig.")
         b1, b2 = st.columns(2)
@@ -243,23 +272,25 @@ def col_picker(tab, title, cols, fixed, yr):
 
 # ---------------------------------------------------------------- sidhuvud och filter
 inject_theme()
-h1, h2 = st.columns([3, 2])
-h1.title("GAP-analys")
+st.markdown(GAP_CSS, unsafe_allow_html=True)
 if "gap_flash" in st.session_state:
     _ok, _msg = st.session_state.pop("gap_flash")
     (st.success if _ok else st.error)(_msg)
-h2.caption(f"Synkad mot Fortnox {ds['generated']}. Köp per produktkategori ({ds.get('categoryField', '')}), exkl. moms. "
-           "Beloppet är fakturarader för alla kunder — inte bara de namngivna i kundprognosen.")
+st.markdown(
+    f"<div class='gap-head'><div><h1>GAP-analys</h1>"
+    f"<p>Köp per produktkategori, exklusive moms. Alla kunder i Fortnox, inte bara de namngivna i kundprognosen.</p></div>"
+    f"<div class='gap-time'>Synkad {ds['generated']}<br>{blank(ds.get('categoryField'))}</div></div>",
+    unsafe_allow_html=True,
+)
 
-f = st.columns([1.3, 0.8, 2, 1.4, 1.2])
-mode = f[0].segmented_control("Period", ["Samma period", "Hela året"], default="Samma period",
-                              key="gap_mode", label_visibility="collapsed") or "Samma period"
-yr = f[1].selectbox("År", YEARS[::-1], key="gap_year", label_visibility="collapsed")
-q = f[2].text_input("Sök", placeholder="Sök kund, kundnummer eller ort …", key="gap_q", label_visibility="collapsed")
-flt = f[3].selectbox("Urval", ["Alla kunder", "Kunder med gap", "Kunder med tappade kategorier"],
-                     key="gap_filter", label_visibility="collapsed")
-hide_empty = f[4].checkbox("Dölj kunder utan köp", value=True, key="gap_hide")
-show_inactive = bool(st.session_state.get("gap_inactive", False))
+with st.container(border=True):
+    f = st.columns([1.15, 0.7, 1.7, 1.45, 1.15, 1.05], vertical_alignment="bottom")
+    mode = f[0].segmented_control("Period", ["Samma period", "Hela året"], default="Samma period", key="gap_mode") or "Samma period"
+    yr = f[1].selectbox("År", YEARS[::-1], key="gap_year")
+    q = f[2].text_input("Sök", placeholder="Kund, nummer eller ort", key="gap_q")
+    flt = f[3].selectbox("Urval", ["Alla kunder", "Kunder med gap", "Kunder med tappade kategorier"], key="gap_filter")
+    hide_empty = f[4].checkbox("Dölj kunder utan köp", value=True, key="gap_hide")
+    show_inactive = f[5].toggle("Inaktiva kunder", key="gap_inactive")
 
 V = YTD if mode == "Samma period" else FULL
 yi = YEARS.index(yr)
@@ -292,16 +323,18 @@ elif flt == "Kunder med tappade kategorier":
     mask &= (base["Tappade"] > 0).to_numpy()
 idx = np.flatnonzero(mask)
 salesperson = st.session_state.get("salesperson") or "Alla"
-if salesperson != "Alla":
-    try:
-        from views.repo_io import customer_owners
-        owners = customer_owners()
-        idx = np.array([
-            i for i in idx
-            if owners.get(str(CUST.at[i, "Kundnr"]).strip()) == salesperson
-        ], dtype=int)
-    except Exception:
+try:
+    from views.repo_io import customer_owners
+    owners = customer_owners()
+except Exception:
+    owners = {}
+    if salesperson != "Alla":
         st.warning("Säljarfiltret kunde inte kopplas till kundnumren.")
+if salesperson != "Alla" and owners:
+    idx = np.array([
+        i for i in idx
+        if owners.get(str(CUST.at[i, "Kundnr"]).strip()) == salesperson
+    ], dtype=int)
 
 # ---------------------------------------------------------------- nyckeltal
 tot, ptot = cur[idx].sum(), prev[idx].sum()
@@ -316,45 +349,81 @@ d = pct(tot, ptot)
 per_ytd = "jan–" + ds["today"][8:10].lstrip("0") + "/" + ds["today"][5:7].lstrip("0")
 per = per_ytd if mode == "Samma period" else "helår"
 per_cmp = per_ytd if (mode == "Samma period" or running) else "helår"
-k = st.columns(4)
-k[0].metric(f"Försäljning {yr} ({per})", short(tot), None if d is None else f"{d:+d} % mot {yr - 1} ({per_cmp})")
-k[1].metric("Köpande kunder", f"{buyers:,}".replace(",", " "),
-            help=f"I snitt {cats_bought / buyers if buyers else 0:.1f} av {len(CATS)} kategorier per kund")
-k[2].metric("Tappade kategorier", f"{lost_cnt:,}".replace(",", " "),
-            help=f"{short(lost_val)} köptes i dessa kategorier {yr - 1}")
-k[3].metric("Kategoritäckning", f"{(cats_bought / (buyers * len(CATS)) * 100 if buyers else 0):.0f} %",
-            help="Andel av möjliga kund × kategori med köp")
-k2 = st.columns(4)
-k2[0].metric(f"Tappat {yr} mot {yr - 1} ({per_cmp})", kr(-lost_val) if lost_val else "0 kr",
-             f"{int(lost_mask.sum()):,} kund × kategori".replace(",", " "), delta_color="off", delta_arrow="off",
-             help=f"Det kunderna köpte för {yr - 1} ({per_cmp}) i kategorier där de inte har köpt något alls {yr}.")
-k2[1].metric(f"Minskat {yr} mot {yr - 1} ({per_cmp})", kr(-down_val) if down_val else "0 kr",
-             f"{int(down_mask.sum()):,} kund × kategori".replace(",", " "), delta_color="off", delta_arrow="off",
-             help=f"Hur mycket mindre kunderna köpt {yr} än {yr - 1} ({per_cmp}) i kategorier som minskat mer än 30 % "
-                  "(status Minskar). Tappade kategorier räknas inte här.")
-k2[2].metric(f"Tappat + minskat", kr(-(lost_val + down_val)) if lost_val + down_val else "0 kr",
-             help="Summan av de två till vänster.")
-who = "alla säljare" if salesperson == "Alla" else salesperson
-st.caption(f"{len(idx)} kunder i urvalet · {who}. Tomma celler visas som –.")
+def _pill(delta):
+    if delta is None:
+        return ""
+    kind = "down" if delta < 0 else ("up" if delta > 0 else "")
+    sign = "−" if delta < 0 else ("+" if delta > 0 else "")
+    return f"<span class='gap-pill {kind}'>{sign}{abs(delta):.0f} % mot {yr - 1} ({per_cmp})</span>"
 
+
+avg_cats = f"{cats_bought / buyers:.1f}".replace(".", ",") if buyers else "–"
+cover = (cats_bought / (buyers * len(CATS)) * 100 if buyers else 0)
+lost_n = int(lost_mask.sum())
+down_n = int(down_mask.sum())
+gap_back = lost_val + down_val
+lost_share = (lost_val / gap_back * 100) if gap_back else 0
+down_share = (down_val / gap_back * 100) if gap_back else 0
+cards = [
+    (short(tot), f"Försäljning {yr} ({per})", _pill(d)),
+    (f"{buyers:,}".replace(",", "\u00a0"), "Köpande kunder",
+     f"<span class='gap-pill'>{avg_cats} av {len(CATS)} kategorier</span>"),
+    (f"{lost_cnt:,}".replace(",", "\u00a0"), "Tappade kategorier",
+     f"<span class='gap-pill'>{short(lost_val)} i {yr - 1}</span>"),
+    (f"{cover:.0f} %", "Kategoritäckning",
+     "<span class='gap-pill'>andel kund × kategori med köp</span>"),
+]
+cols = st.columns(4)
+for col, (value, label, extra) in zip(cols, cards):
+    col.markdown(f"<div class='gap-kpi'><div class='gap-val'>{value}</div><div class='gap-lab'>{label}</div>{extra}</div>",
+                 unsafe_allow_html=True)
+st.markdown(
+    f"<div class='gap-block'><div class='gap-lab'>Gap att ta tillbaka · {per_cmp}</div>"
+    f"<div class='gap-val'>{kr(gap_back) if gap_back else '0 kr'}</div>"
+    f"<div class='gap-bar'><i class='lost' style='width:{lost_share:.1f}%'></i>"
+    f"<i class='down' style='width:{down_share:.1f}%'></i></div>"
+    f"<div class='gap-split'>"
+    f"<span><i class='gap-dot' style='background:#C9857A'></i><b>{kr(lost_val) if lost_val else '0 kr'}</b> tappat"
+    f" · {lost_n:,} kund × kategori</span>".replace(",", "\u00a0")
+    + f"<span><i class='gap-dot' style='background:#D4B483'></i><b>{kr(down_val) if down_val else '0 kr'}</b> minskat"
+    f" · {down_n:,} kund × kategori</span>".replace(",", "\u00a0")
+    + "</div></div>",
+    unsafe_allow_html=True,
+)
+who = "alla säljare" if salesperson == "Alla" else salesperson
+st.caption(
+    f"{len(idx)} kunder i urvalet · {who}. "
+    f"Tappat är det kunderna köpte {yr - 1} ({per_cmp}) i kategorier utan köp {yr}. "
+    f"Minskat är nedgången där köpet fallit mer än 30 %. Tomma celler visas som –."
+)
 if running and mode == "Hela året":
-    st.caption(f"ℹ️ {yr} pågår fortfarande, så jämförelser mot {yr - 1} görs mot samma period ({per_ytd}) – "
+    st.caption(f"{yr} pågår fortfarande, så jämförelser mot {yr - 1} görs mot samma period ({per_ytd}), "
                "inte mot hela förra året.")
 
 t1, t2, t3, t4 = st.tabs(["Matris", "Gap-lista", "Kategorier", "TB%"])
 
 # ---------------------------------------------------------------- matris
 with t1:
-    mr = st.columns([5, 1.4], vertical_alignment="center")
-    mr[0].caption(f"{len(idx)} rader. Belopp per kund och kategori för valt år. "
-                  "🟥 Tappad (köpte tidigare, inget i år) · ⬜ Aldrig köpt · 🟧 Minskar mer än 30 % · 🟩 Ny i år")
+    st.markdown(
+        "<div class='gap-legend'>"
+        "<span><i class='gap-sw' style='background:#F6E4E1'></i>Tappad</span>"
+        "<span><i class='gap-sw' style='background:#F8F1E3'></i>Minskar mer än 30 %</span>"
+        "<span><i class='gap-sw' style='background:#E6F2EB'></i>Ny i år</span>"
+        "<span><i class='gap-sw' style='background:#F4F8F5'></i>Växer</span>"
+        "<span><i class='gap-sw' style='background:#F3F5F7'></i>Aldrig köpt</span>"
+        "</div>",
+        unsafe_allow_html=True,
+    )
+    mr = st.columns([5, 1.3], vertical_alignment="center")
+    mr[0].caption(f"{len(idx)} kunder. Störst gap först. Belopp för valt år, högerställda.")
     with mr[1]:
         mcols = col_picker("matris", "Matris", ["Kundnr", "Kund", "Ort", f"Totalt {yr}", "Förändring %", "Gap", *CATS],
                            ["Kund"], yr)
-    sub = base.iloc[idx]
+    sub = base.iloc[idx].copy()
     mat = pd.DataFrame(cur[idx], columns=CATS)
     sts = pd.DataFrame(ST[idx], columns=CATS)
-    order = np.argsort(-sub["Totalt"].to_numpy(), kind="stable")
+    # Largest gap first, then the bigger accounts, so equal gap counts stay commercially ordered.
+    order = np.lexsort((-sub["Föregående år"].to_numpy(), -sub["Tappade"].to_numpy(), -sub["Gap"].to_numpy()))
     sub, mat, sts = sub.iloc[order].reset_index(drop=True), mat.iloc[order].reset_index(drop=True), sts.iloc[order].reset_index(drop=True)
     chg = [pct(a, b) for a, b in zip(sub["Totalt"], sub["Föregående år"])]
     table = pd.concat([pd.DataFrame({
@@ -363,16 +432,23 @@ with t1:
     if len(table) > 1500:
         st.info(f"Visar de 1 500 största av {len(table)} kunder – använd sök eller urval för att hitta fler, "
                 "eller ladda ner hela tabellen som Excel.")
-    shown = table.head(1500)
+    shown = table.head(1500).copy()
     colors = pd.DataFrame("", index=shown.index, columns=shown.columns)
     for c in CATS:
         colors[c] = sts[c].head(1500).map(FILL)
-    fmt = {c: kr for c in [f"Totalt {yr}", *CATS]}
-    fmt["Förändring %"] = pct_txt
-    styler = shown.style.apply(lambda _: colors, axis=None).format(fmt)
+    # Preformat so a missing change is a dash, not the word None.
+    display = shown.copy()
+    display["Förändring %"] = display["Förändring %"].map(pct_txt)
+    for c in [f"Totalt {yr}", *CATS]:
+        display[c] = display[c].map(kr)
+    display["Gap"] = display["Gap"].map(lambda v: "–" if pd.isna(v) else f"{int(v)}")
+    money_cols = [c for c in [f"Totalt {yr}", "Förändring %", "Gap", *CATS] if c in display.columns]
+    styler = (display.style.apply(lambda _: colors, axis=None)
+              .set_properties(subset=money_cols, **{"text-align": "right", "font-variant-numeric": "tabular-nums"})
+              .set_properties(subset=["Kund"], **{"font-weight": "600"}))
     cfg = {"Kund": st.column_config.TextColumn("Kund", width="large", pinned=True),
            "Kundnr": st.column_config.TextColumn("Kundnr", width="small", pinned=True)}
-    st.dataframe(styler, hide_index=True, width="stretch", height=600, column_config=cfg, column_order=mcols)
+    st.dataframe(styler, hide_index=True, width="stretch", height=640, row_height=32, column_config=cfg, column_order=mcols)
     st.download_button("Ladda ner matrisen som Excel", excel_bytes(table, f"Matris {yr}"),
                        f"GAP-matris-{yr}.xlsx", key="dl_mat")
 
@@ -396,7 +472,7 @@ with t1:
         df = pd.DataFrame(recs)
         return df.sort_values(f"Försäljning {_ds['years'][-1]} (kr)", ascending=False) if len(df) else df
 
-    st.markdown("**Artiklar i en kategori**")
+    st.markdown("<div class='gap-lab' style='margin-top:16px'>Artiklar i en kategori</div>", unsafe_allow_html=True)
     missing = MISSING_CAT
     ac = st.columns([2, 2, 3])
     cat_pick = ac[0].selectbox("Kategori", CATS, index=CATS.index(missing) if missing in CATS else 0,
@@ -411,9 +487,10 @@ with t1:
 
 # ---------------------------------------------------------------- gap-lista
 with t2:
-    gl = st.columns([5, 1.4], vertical_alignment="center")
+    gl = st.columns([2.2, 1.8, 1.4], vertical_alignment="bottom")
     with_never = gl[0].checkbox("Ta med kategorier som kunden aldrig köpt", value=False, key="gap_never")
-    with gl[1]:
+    group_owner = gl[1].checkbox("Gruppera per säljare", value=False, key="gap_group")
+    with gl[2]:
         gcols = col_picker("gaplista", "Gap-listan", ["Kundnr", "Kund", "Kategori", "Status", str(yr), str(yr - 1),
                                                      "Snitt tidigare år", "Bästa år"], ["Kund"], yr)
     wanted = {"lost", "down"} | ({"never"} if with_never else set())
@@ -426,22 +503,37 @@ with t2:
             if s_ not in wanted:
                 continue
             hist = sub_prev_years[i, kk]
+            prior_amt = round(prev[ci, kk]) if yi > 0 else 0
+            now_amt = round(sub_cur[i, kk])
+            stake = prior_amt if s_ == "lost" else (max(prior_amt - now_amt, 0) if s_ == "down" else round(hist.max()) if hist.size else 0)
             rows.append({"Kundnr": blank(CUST.at[ci, "Kundnr"]), "Kund": blank(CUST.at[ci, "Kund"]), "Kategori": blank(CATS[kk]),
-                         "Status": STATUS_TXT[s_], str(yr): round(sub_cur[i, kk]),
-                         str(yr - 1): round(prev[ci, kk]) if yi > 0 else 0,
+                         "Säljare": owners.get(str(CUST.at[ci, "Kundnr"]).strip(), "–"),
+                         "Status": STATUS_TXT[s_], str(yr): now_amt,
+                         str(yr - 1): prior_amt,
                          "Snitt tidigare år": round(hist.mean()) if hist.size else 0,
-                         "Bästa år": round(hist.max()) if hist.size else 0, "_rank": {"lost": 0, "down": 1, "never": 2}[s_]})
+                         "Bästa år": round(hist.max()) if hist.size else 0,
+                         "_rank": {"lost": 0, "down": 1, "never": 2}[s_], "_stake": stake})
     if not rows:
         st.info("Inga gap för valt urval.")
     else:
-        g = pd.DataFrame(rows).sort_values(["_rank", "Bästa år", str(yr - 1)], ascending=[True, False, False]).drop(columns="_rank")
-        st.caption(f"{len(g)} rader" + (" – visar de 5 000 första" if len(g) > 5000 else ""))
+        g = pd.DataFrame(rows)
+        sort_cols = (["Säljare", "_rank", "_stake"] if group_owner else ["_rank", "_stake"])
+        sort_asc = ([True, True, False] if group_owner else [True, False])
+        g = g.sort_values(sort_cols, ascending=sort_asc).drop(columns=["_rank", "_stake"])
+        if not group_owner:
+            g = g.drop(columns=["Säljare"])
+        show_cols = (["Säljare"] + gcols) if group_owner else gcols
+        st.caption(f"{len(g)} rader" + (" · grupperade per säljare" if group_owner else "")
+                   + (" · visar de 5 000 första" if len(g) > 5000 else "")
+                   + ". Tappade sorteras på störst belopp förra året.")
         gs = g.head(5000)
-        gst = gs.style.apply(lambda col: col.map({"Tappad": FILL["lost"], "Minskar": FILL["down"],
-                                                  "Aldrig köpt": FILL["never"]}).fillna(""), subset=["Status"]).format(
-            {c: kr for c in [str(yr), str(yr - 1), "Snitt tidigare år", "Bästa år"]})
-        st.dataframe(gst, hide_index=True, width="stretch", height=600, column_order=gcols,
-                     column_config={"Kund": st.column_config.TextColumn("Kund", width="large", pinned=True)})
+        money = [c for c in [str(yr), str(yr - 1), "Snitt tidigare år", "Bästa år"] if c in gs.columns]
+        gst = (gs.style.apply(lambda col: col.map(PILL).fillna(""), subset=["Status"])
+               .format({c: kr for c in money}, na_rep="–")
+               .set_properties(subset=money, **{"text-align": "right", "font-variant-numeric": "tabular-nums"}))
+        st.dataframe(gst, hide_index=True, width="stretch", height=640, row_height=32, column_order=show_cols,
+                     column_config={"Kund": st.column_config.TextColumn("Kund", width="large", pinned=True),
+                                    "Säljare": st.column_config.TextColumn("Säljare", width="small", pinned=True)})
         st.download_button("Ladda ner gap-listan som Excel", excel_bytes(g, f"Gap {yr}"), f"GAP-lista-{yr}.xlsx", key="dl_gap")
 
 # ---------------------------------------------------------------- kategorier
@@ -457,15 +549,30 @@ with t3:
                      "Tappade kunder": int((ST[idx, kk] == "lost").sum()),
                      "Aldrig köpt": int((ST[idx, kk] == "never").sum())})
     cdf = pd.DataFrame(crow).sort_values(f"Försäljning {yr}", ascending=False)
+    cat_names = cdf["Kategori"].tolist()
+    fig = go.Figure()
+    fig.add_bar(name=str(yr - 1), y=cat_names, x=cdf[f"Försäljning {yr - 1}"] / 1e6, orientation="h", marker_color=LAST_YEAR)
+    fig.add_bar(name=str(yr), y=cat_names, x=cdf[f"Försäljning {yr}"] / 1e6, orientation="h", marker_color=NAVY)
+    fig.update_layout(**chart_layout(f"Försäljning per kategori, {yr} mot {yr - 1}", "Försäljning (mkr)", "", height=max(320, 28 * len(cdf) + 90)), barmode="group")
+    fig.update_yaxes(autorange="reversed", title="")
+    st.plotly_chart(fig, width="stretch", theme=None, config={"displayModeBar": False})
     cr = st.columns([5, 1.4], vertical_alignment="center")
-    cr[0].caption(f"{len(cdf)} kategorier. Försäljning, köpande kunder och tappade kunder för valt urval.")
+    cr[0].caption(f"{len(cdf)} kategorier. Förändring är färgad text, inte en bakgrund.")
     with cr[1]:
         ccols = col_picker("kategorier", "Kategorier", list(cdf.columns), ["Kategori"], yr)
-    cst = cdf.style.format({f"Försäljning {yr}": kr, f"Försäljning {yr - 1}": kr, "Förändring %": pct_txt,
-                            "Penetration %": lambda v: f"{v:.0f} %"}).apply(
-        lambda col: ["color:#1e7a46" if (v is not None and not pd.isna(v) and v >= 0) else "color:#b3261e" for v in col],
-        subset=["Förändring %"])
-    st.dataframe(cst, hide_index=True, width="stretch", height=min(40 + 35 * len(cdf), 700), column_order=ccols,
+
+    def _chg_color(v):
+        if v is None or (isinstance(v, float) and pd.isna(v)):
+            return "color:#5C6B7A;text-align:right"
+        return "color:#1F7A4D;text-align:right" if v >= 0 else "color:#7A3E38;text-align:right"
+
+    money_c = [f"Försäljning {yr}", f"Försäljning {yr - 1}"]
+    cst = (cdf.style.format({f"Försäljning {yr}": kr, f"Försäljning {yr - 1}": kr, "Förändring %": pct_txt,
+                             "Penetration %": lambda v: f"{v:.0f} %"}, na_rep="–")
+           .apply(lambda col: [_chg_color(v) for v in col], subset=["Förändring %"])
+           .set_properties(subset=money_c + ["Köpande kunder", "Penetration %", "Tappade kunder", "Aldrig köpt"],
+                           **{"text-align": "right", "font-variant-numeric": "tabular-nums"}))
+    st.dataframe(cst, hide_index=True, width="stretch", height=min(48 + 32 * len(cdf), 720), row_height=32, column_order=ccols,
                  column_config={"Kategori": st.column_config.TextColumn("Kategori", width="large", pinned=True)})
     st.download_button("Ladda ner kategorierna som Excel", excel_bytes(cdf, f"Kategorier {yr}"),
                        f"GAP-kategorier-{yr}.xlsx", key="dl_cat")
@@ -487,8 +594,10 @@ def pe(v):
 
 def tb_color(v):
     if v is None or (isinstance(v, float) and np.isnan(v)):
-        return ""
-    return "color:#1e7a46" if v >= 0.35 else ("color:#9a6400" if v >= 0.20 else "color:#b3261e")
+        return "color:#5C6B7A;text-align:right"
+    if v < 0:
+        return "color:#7A3E38;text-align:right"
+    return "color:#1F7A4D;text-align:right" if v >= 0.35 else ("color:#7A6240;text-align:right" if v >= 0.20 else "color:#5C6B7A;text-align:right")
 
 
 with t4:
@@ -550,17 +659,36 @@ with t4:
         ranked = tdf[(tdf["Försäljning (kr)"] > 0) & tdf["TB%"].notna()]
         best = ranked.loc[ranked["TB%"].astype(float).idxmax()] if len(ranked) else None
         worst = ranked.loc[ranked["TB%"].astype(float).idxmin()] if len(ranked) else None
+        tb_cards = [
+            (short(tot_net), "Försäljning", f"<span class='gap-pill'>{per_lbl[tp]}</span>"),
+            (short(tot_tb), "Täckningsbidrag", "<span class='gap-pill'>TB i kronor</span>"),
+            (pct2(tot_pct), "TB%",
+             "" if tot_pct is None or p_pct is None else f"<span class='gap-pill'>{pe(tot_pct - p_pct)} mot {ty - 1}</span>"),
+            (blank(best["Produktkategori"]) if best is not None else "–", "Högst TB%",
+             f"<span class='gap-pill'>{pct2(best['TB%']) if best is not None else '–'}</span>"),
+            (blank(worst["Produktkategori"]) if worst is not None else "–", "Lägst TB%",
+             f"<span class='gap-pill'>{pct2(worst['TB%']) if worst is not None else '–'}</span>"),
+        ]
         kk = st.columns(5)
-        kk[0].metric("Försäljning", short(tot_net), per_lbl[tp], delta_color="off", delta_arrow="off")
-        kk[1].metric("Täckningsbidrag", short(tot_tb), "TB i kr", delta_color="off", delta_arrow="off")
-        kk[2].metric("TB%", pct2(tot_pct),
-                     None if tot_pct is None or p_pct is None else f"{pe(tot_pct - p_pct)} mot {ty - 1} ({pct2(p_pct)})",
-                     help="Förändringen är i procentenheter mot samma period föregående år.")
-        kk[3].metric("Högst TB%", best["Produktkategori"] if best is not None else "–",
-                     pct2(best["TB%"]) if best is not None else None, delta_color="off", delta_arrow="off")
-        kk[4].metric("Lägst TB%", worst["Produktkategori"] if worst is not None else "–",
-                     pct2(worst["TB%"]) if worst is not None else None, delta_color="off", delta_arrow="off")
-        st.caption(f"{len(tdf)} kategorier med försäljning i vald period, plus summaraden.")
+        for col, (value, label, extra) in zip(kk, tb_cards):
+            col.markdown(f"<div class='gap-kpi'><div class='gap-val' style='font-size:22px'>{value}</div><div class='gap-lab'>{label}</div>{extra}</div>",
+                         unsafe_allow_html=True)
+        st.caption(f"{len(tdf)} kategorier med försäljning i vald period, plus summaraden. "
+                   "Förändringen är procentenheter mot samma period föregående år.")
+
+        chart_df = tdf[tdf["TB%"].notna()].copy()
+        if len(chart_df):
+            fig_tb = go.Figure()
+            bar_colors = ["#C9857A" if v < 0 else NAVY for v in chart_df["TB%"]]
+            fig_tb.add_bar(name="TB%", y=chart_df["Produktkategori"], x=chart_df["TB%"] * 100,
+                           orientation="h", marker_color=bar_colors)
+            if tot_pct is not None:
+                fig_tb.add_vline(x=tot_pct * 100, line_dash="dash", line_color="#1F4E79", line_width=1.5,
+                                 annotation_text=f"Snitt {pct2(tot_pct)}", annotation_position="top right")
+            fig_tb.update_layout(**chart_layout(f"TB% per kategori, {per_lbl[tp]}", "TB%", "",
+                                                height=max(320, 26 * len(chart_df) + 90)))
+            fig_tb.update_yaxes(autorange="reversed", title="")
+            st.plotly_chart(fig_tb, width="stretch", theme=None, config={"displayModeBar": False})
 
         summa = pd.DataFrame([{"Produktkategori": f"Summa ({len(tdf)} kategorier)", "Försäljning (kr)": tot_net,
                                "TB (kr)": tot_tb, "TB%": tot_pct, "Andel av TB": 1.0 if len(tdf) else None,
@@ -575,19 +703,19 @@ with t4:
             out = pd.DataFrame("", index=df.index, columns=df.columns)
             for c in ("TB%", "TB% föreg. år"):
                 out[c] = df[c].map(tb_color)
-            out["Förändring"] = df["Förändring"].map(lambda v: "" if v is None or pd.isna(v) else
-                                                     ("color:#1e7a46" if v > 0.00005 else ("color:#b3261e" if v < -0.00005 else "")))
+            out["Förändring"] = df["Förändring"].map(lambda v: "text-align:right;color:#5C6B7A" if v is None or pd.isna(v) else
+                                                     ("text-align:right;color:#1F7A4D" if v > 0.00005 else ("text-align:right;color:#7A3E38" if v < -0.00005 else "text-align:right")))
             for c in ("Försäljning (kr)", "TB (kr)"):
-                out[c] = df[c].map(lambda v: "color:#b3261e" if v is not None and not pd.isna(v) and v < 0 else "")
-            out.iloc[last] = out.iloc[last] + ";font-weight:700;background-color:#d9e1f2"
+                out[c] = df[c].map(lambda v: "text-align:right;color:#7A3E38" if v is not None and not pd.isna(v) and v < 0 else "text-align:right")
+            out.iloc[last] = out.iloc[last] + ";font-weight:700;background-color:#E8EEF4"
             return out
 
         tst = show_tb.style.apply(tb_style, axis=None).format(
             {"Försäljning (kr)": lambda v: f"{v:,.0f}".replace(",", " "),
              "TB (kr)": lambda v: f"{v:,.0f}".replace(",", " ").replace("-", "−"),
-             "TB%": pct2, "Andel av TB": pct2, "TB% föreg. år": pct2, "Förändring": pe})
-        st.dataframe(tst, hide_index=True, width="stretch", column_order=tbcols,
-                     height=min(40 + 35 * len(show_tb), 700),
+             "TB%": pct2, "Andel av TB": pct2, "TB% föreg. år": pct2, "Förändring": pe}, na_rep="–")
+        st.dataframe(tst, hide_index=True, width="stretch", column_order=tbcols, row_height=32,
+                     height=min(48 + 32 * len(show_tb), 720),
                      column_config={"Produktkategori": st.column_config.TextColumn("Produktkategori", width="large",
                                                                                    pinned=True)})
         xl = show_tb.copy()
@@ -613,9 +741,7 @@ with t4:
         st.caption(f"Källa: {TBY[ty].get('source', 'Fortnox')} · uppdaterad {upd}")
 
 # ---------------------------------------------------------------- fot
-c1, c2 = st.columns([1.2, 5])
-c1.toggle("Visa inaktiva kunder", key="gap_inactive")
-c2.caption("Synkas automatiskt från Fortnox varannan timme på vardagar (en gång per dag på helger).")
+st.caption("Synkas automatiskt från Fortnox varannan timme på vardagar, en gång per dag på helger.")
 if status and not status.get("ok"):
-    st.caption(f"⚠️ Senaste synken misslyckades ({status.get('at', '')[:16].replace('T', ' ')} UTC): "
+    st.caption(f"Senaste synken misslyckades ({status.get('at', '')[:16].replace('T', ' ')} UTC): "
                f"{status.get('error', '')}. Rapporten visar senaste lyckade data.")
