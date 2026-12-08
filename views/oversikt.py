@@ -26,11 +26,12 @@ from views.logic import (
     pct_change,
     push_opportunities,
     sales_by_person,
+    np_figures,
     sek,
     split_sales,
     tb_months,
 )
-from views.repo_io import customer_owners, forecast_rows, load_config, load_gap, load_tb
+from views.repo_io import customer_owners, forecast_rows, load_config, load_gap, load_np, load_tb
 from views.sf_client import load_crm, sample_mode
 
 theme.inject()
@@ -135,10 +136,28 @@ theme.kpi_row([
      "lines": [("TB / försäljning exkl. moms", "flat")] if gp_pct is not None else gp_lines},
 ])
 st.write("")
-theme.kpi_row([
-    {"label": "Nettoresultat", "value": "–", "placeholder": True, "lines": [("kräver kostnadsdata", "flat")]},
-    {"label": "NP %", "value": "–", "placeholder": True, "lines": [("kräver kostnadsdata", "flat")]},
-])
+np_doc = load_np()
+np_now = np_figures(np_doc, year, today.month) if selected == "Alla" else None
+if np_now:
+    np_cards = [
+        {"label": "Nettoresultat", "value": sek(np_now["ytd_np"]),
+         "lines": [(f"denna månad {sek(np_now['month_np'])}", "flat"),
+                   ("TB minus rörelse- och finansnetto", "flat")]},
+        {"label": "NP %", "value": pct(np_now["ytd_pct"]),
+         "lines": [(f"denna månad {pct(np_now['month_pct'])}", "flat"),
+                   ("NP / intäkt klass 3", "flat")]},
+    ]
+elif selected != "Alla":
+    np_cards = [
+        {"label": "Nettoresultat", "value": "–", "placeholder": True, "lines": [("finns bara på bolagsnivå", "flat")]},
+        {"label": "NP %", "value": "–", "placeholder": True, "lines": [("finns bara på bolagsnivå", "flat")]},
+    ]
+else:
+    np_cards = [
+        {"label": "Nettoresultat", "value": "–", "placeholder": True, "lines": [("kräver kostnadsdata", "flat")]},
+        {"label": "NP %", "value": "–", "placeholder": True, "lines": [("kräver kostnadsdata", "flat")]},
+    ]
+theme.kpi_row(np_cards)
 
 with st.expander("Så här är siffrorna räknade"):
     st.markdown(
@@ -154,8 +173,9 @@ with st.expander("Så här är siffrorna räknade"):
     st.markdown(
         "**Tidsvägt mål** är årsbudgeten (eller säljarens kundmål) gånger hur stor del av årets budget som ligger "
         "fram till idag. **GP** är Fortnox täckningsbidrag från tb.json och finns inte per säljare. "
-        "**Nettoresultat** kräver omkostnader — personal, lokal, övriga externa kostnader och avskrivningar — "
-        "och de finns inte i data.json, tb.json, gap_report.json eller dashboard_config.json."
+        "**Nettoresultat** är det täckningsbidraget minus rörelsekostnader (BAS 5–7) och finansiella poster "
+        "(8000–8899) från np.json. Procenten är NP delat med bokförd intäkt i klass 3. "
+        "Saknas np.json står det kvar att kostnadsdata krävs."
     )
 
 st.subheader("Försäljning per månad")

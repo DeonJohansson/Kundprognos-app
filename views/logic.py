@@ -267,6 +267,38 @@ def tb_months(tb: Optional[Mapping], year: int) -> Optional[tuple[list[float], l
     return net, gp
 
 
+def np_figures(doc: Optional[Mapping], year: int, through_month: int) -> Optional[dict]:
+    """YTD and current-month net profit from np.json.
+
+    Returns None when the year is missing or any month in the year-to-date window
+    has no NP (TB was not available). Percentages are recomputed from the sums,
+    not averaged. NP% uses class-3 revenue as the denominator, matching np.json.
+    """
+    if not doc or through_month < 1:
+        return None
+    block = doc.get(f"y{year}")
+    if not isinstance(block, dict):
+        return None
+    months = block.get("months") or []
+    if len(months) < through_month:
+        return None
+    window = list(months[:through_month])
+    if any(not isinstance(month, Mapping) or month.get("np") is None for month in window):
+        return None
+    ytd = sum(float(month["np"]) for month in window)
+    revenue = sum(float(month.get("revenue") or 0) for month in window)
+    current = window[-1]
+    month_np = float(current["np"])
+    month_revenue = float(current.get("revenue") or 0)
+    return {
+        "ytd_np": ytd,
+        "ytd_pct": (ytd / revenue * 100) if revenue else None,
+        "month_np": month_np,
+        "month_pct": (month_np / month_revenue * 100) if month_revenue else None,
+        "updated_at": block.get("updatedAt") or doc.get("updatedAt"),
+    }
+
+
 def classify_stage(name: Optional[str]) -> tuple[str, Optional[int]]:
     """Return (inactive|lost|open|won|other, FAS number or None)."""
     text = (name or "").strip()

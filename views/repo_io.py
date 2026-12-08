@@ -138,6 +138,12 @@ def load_tb():
     return read_json("tb.json")
 
 
+@st.cache_data(ttl=900, show_spinner=False)
+def load_np():
+    """Monthly net profit. None when np.json has not been synced yet."""
+    return read_json("np.json")
+
+
 @st.cache_data(ttl=3600, show_spinner=False)
 def load_config():
     doc = read_json("dashboard_config.json")
@@ -197,6 +203,7 @@ def clear_cached_data():
     load_data.clear()
     load_gap.clear()
     load_tb.clear()
+    load_np.clear()
     load_config.clear()
     load_gap_status.clear()
     st.session_state.pop("ovr", None)
