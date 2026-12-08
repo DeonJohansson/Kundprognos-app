@@ -16,6 +16,12 @@ import pandas as pd
 import requests
 import streamlit as st
 
+import os as _os
+import sys as _sys
+_sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))
+from views.logic import blank, sek  # noqa: E402
+from views.theme import inject as inject_theme  # noqa: E402
+
 DATA_REPO = "DeonJohansson/Kundprognos-2026"
 MISSING_CAT = "Okategoriserad"
 
@@ -26,12 +32,27 @@ STATUS_TXT = {"lost": "Tappad", "down": "Minskar", "never": "Aldrig köpt", "new
 
 
 # ---------------------------------------------------------------- data från det privata repot
+def _local_base():
+    return os.environ.get("OPTINORD_DATA_DIR") or os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+
+def _token():
+    if os.environ.get("OPTINORD_DATA_DIR"):
+        return None
+    try:
+        return st.secrets.get("GITHUB_TOKEN")
+    except Exception:
+        return None
+
+
 def _gh(path, raw=True):
-    token = st.secrets.get("GITHUB_TOKEN")
-    if not token:                     # lokalt testläge: läs filen bredvid appen
-        p = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), path)
+    token = _token()
+    if not token:                     # lokalt testläge: läs filen bredvid appen eller i OPTINORD_DATA_DIR
+        p = os.path.join(_local_base(), path)
         if os.path.exists(p):
             return open(p, encoding="utf-8").read()
+        if os.environ.get("OPTINORD_DATA_DIR"):
+            return None
         st.error("GITHUB_TOKEN saknas i appens Secrets.")
         st.stop()
     r = requests.get(f"https://api.github.com/repos/{DATA_REPO}/contents/{path}", timeout=60, headers={
@@ -59,8 +80,8 @@ def load_status():
 
 @st.cache_data(ttl=900, show_spinner=False)
 def load_tb():
-    if not st.secrets.get("GITHUB_TOKEN"):     # lokalt testläge
-        lp = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "tb.json")
+    if not _token():     # lokalt testläge
+        lp = os.path.join(_local_base(), "tb.json")
         return json.load(open(lp, encoding="utf-8")) if os.path.exists(lp) else None
     raw = _gh("tb.json")
     return json.loads(raw) if raw else None
@@ -109,12 +130,7 @@ def status_matrix(V, yi, p1):
 
 
 def short(v):
-    a = abs(v)
-    if a >= 1e6:
-        return f"{v / 1e6:.1f} mkr".replace(".", ",")
-    if a >= 1e3:
-        return f"{v / 1e3:.0f} tkr"
-    return f"{v:.0f} kr"
+    return sek(v)
 
 
 def kr(v):
@@ -125,7 +141,10 @@ def kr(v):
 
 
 def pct_txt(v):
-    return "" if v is None or (isinstance(v, float) and np.isnan(v)) else f"{v:+.0f} %"
+    if v is None or (isinstance(v, float) and np.isnan(v)):
+        return "–"
+    sign = "+" if v > 0 else ("−" if v < 0 else "")
+    return sign + f"{abs(v):.0f} %"
 
 
 def pct(a, b):
@@ -144,10 +163,11 @@ SET_FILE = "gap_settings.json"
 
 
 def _put(path, text, sha, message):
-    token = st.secrets.get("GITHUB_TOKEN")
+    token = _token()
     if not token:                     # lokalt testläge
-        open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), path), "w",
-             encoding="utf-8").write(text)
+        folder = os.path.dirname(os.path.join(_local_base(), path))
+        os.makedirs(folder, exist_ok=True)
+        open(os.path.join(_local_base(), path), "w", encoding="utf-8").write(text)
         return True, None
     body = {"message": message, "content": base64.b64encode(text.encode("utf-8")).decode()}
     if sha:
@@ -165,8 +185,8 @@ def _put(path, text, sha, message):
 
 def gap_settings():
     if "gap_set" not in st.session_state:
-        if not st.secrets.get("GITHUB_TOKEN"):     # lokalt testläge
-            lp = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), SET_FILE)
+        if not _token():     # lokalt testläge
+            lp = os.path.join(_local_base(), SET_FILE)
             st.session_state["gap_set"] = (json.load(open(lp, encoding="utf-8")) if os.path.exists(lp) else {}, None)
         else:
             meta = _gh(SET_FILE, raw=False)
@@ -222,14 +242,14 @@ def col_picker(tab, title, cols, fixed, yr):
 
 
 # ---------------------------------------------------------------- sidhuvud och filter
+inject_theme()
 h1, h2 = st.columns([3, 2])
 h1.title("GAP-analys")
 if "gap_flash" in st.session_state:
     _ok, _msg = st.session_state.pop("gap_flash")
     (st.success if _ok else st.error)(_msg)
-h2.markdown(f"<div style='text-align:right;padding-top:1.4rem;color:#5d6779'>🟢 Synkad mot Fortnox {ds['generated']}"
-            f"<br><small>Köp per produktkategori ({ds.get('categoryField', '')}) · exkl. moms</small></div>",
-            unsafe_allow_html=True)
+h2.caption(f"Synkad mot Fortnox {ds['generated']}. Köp per produktkategori ({ds.get('categoryField', '')}), exkl. moms. "
+           "Beloppet är fakturarader för alla kunder — inte bara de namngivna i kundprognosen.")
 
 f = st.columns([1.3, 0.8, 2, 1.4, 1.2])
 mode = f[0].segmented_control("Period", ["Samma period", "Hela året"], default="Samma period",
@@ -271,6 +291,17 @@ if flt == "Kunder med gap":
 elif flt == "Kunder med tappade kategorier":
     mask &= (base["Tappade"] > 0).to_numpy()
 idx = np.flatnonzero(mask)
+salesperson = st.session_state.get("salesperson") or "Alla"
+if salesperson != "Alla":
+    try:
+        from views.repo_io import customer_owners
+        owners = customer_owners()
+        idx = np.array([
+            i for i in idx
+            if owners.get(str(CUST.at[i, "Kundnr"]).strip()) == salesperson
+        ], dtype=int)
+    except Exception:
+        st.warning("Säljarfiltret kunde inte kopplas till kundnumren.")
 
 # ---------------------------------------------------------------- nyckeltal
 tot, ptot = cur[idx].sum(), prev[idx].sum()
@@ -303,6 +334,8 @@ k2[1].metric(f"Minskat {yr} mot {yr - 1} ({per_cmp})", kr(-down_val) if down_val
                   "(status Minskar). Tappade kategorier räknas inte här.")
 k2[2].metric(f"Tappat + minskat", kr(-(lost_val + down_val)) if lost_val + down_val else "0 kr",
              help="Summan av de två till vänster.")
+who = "alla säljare" if salesperson == "Alla" else salesperson
+st.caption(f"{len(idx)} kunder i urvalet · {who}. Tomma celler visas som –.")
 
 if running and mode == "Hela året":
     st.caption(f"ℹ️ {yr} pågår fortfarande, så jämförelser mot {yr - 1} görs mot samma period ({per_ytd}) – "
@@ -313,7 +346,7 @@ t1, t2, t3, t4 = st.tabs(["Matris", "Gap-lista", "Kategorier", "TB%"])
 # ---------------------------------------------------------------- matris
 with t1:
     mr = st.columns([5, 1.4], vertical_alignment="center")
-    mr[0].caption("Belopp per kund och kategori för valt år. "
+    mr[0].caption(f"{len(idx)} rader. Belopp per kund och kategori för valt år. "
                   "🟥 Tappad (köpte tidigare, inget i år) · ⬜ Aldrig köpt · 🟧 Minskar mer än 30 % · 🟩 Ny i år")
     with mr[1]:
         mcols = col_picker("matris", "Matris", ["Kundnr", "Kund", "Ort", f"Totalt {yr}", "Förändring %", "Gap", *CATS],
@@ -325,7 +358,7 @@ with t1:
     sub, mat, sts = sub.iloc[order].reset_index(drop=True), mat.iloc[order].reset_index(drop=True), sts.iloc[order].reset_index(drop=True)
     chg = [pct(a, b) for a, b in zip(sub["Totalt"], sub["Föregående år"])]
     table = pd.concat([pd.DataFrame({
-        "Kundnr": sub["Kundnr"].astype(str), "Kund": sub["Kund"], "Ort": sub["Ort"],
+        "Kundnr": sub["Kundnr"].map(blank), "Kund": sub["Kund"].map(blank), "Ort": sub["Ort"].map(blank),
         f"Totalt {yr}": sub["Totalt"].round(0).astype("int64"), "Förändring %": chg, "Gap": sub["Gap"]}), mat.round(0).astype("int64")], axis=1)
     if len(table) > 1500:
         st.info(f"Visar de 1 500 största av {len(table)} kunder – använd sök eller urval för att hitta fler, "
@@ -393,7 +426,7 @@ with t2:
             if s_ not in wanted:
                 continue
             hist = sub_prev_years[i, kk]
-            rows.append({"Kundnr": str(CUST.at[ci, "Kundnr"]), "Kund": CUST.at[ci, "Kund"], "Kategori": CATS[kk],
+            rows.append({"Kundnr": blank(CUST.at[ci, "Kundnr"]), "Kund": blank(CUST.at[ci, "Kund"]), "Kategori": blank(CATS[kk]),
                          "Status": STATUS_TXT[s_], str(yr): round(sub_cur[i, kk]),
                          str(yr - 1): round(prev[ci, kk]) if yi > 0 else 0,
                          "Snitt tidigare år": round(hist.mean()) if hist.size else 0,
@@ -402,7 +435,7 @@ with t2:
         st.info("Inga gap för valt urval.")
     else:
         g = pd.DataFrame(rows).sort_values(["_rank", "Bästa år", str(yr - 1)], ascending=[True, False, False]).drop(columns="_rank")
-        st.caption(f"{len(g):,} rader".replace(",", " ") + (" – visar de 5 000 första" if len(g) > 5000 else ""))
+        st.caption(f"{len(g)} rader" + (" – visar de 5 000 första" if len(g) > 5000 else ""))
         gs = g.head(5000)
         gst = gs.style.apply(lambda col: col.map({"Tappad": FILL["lost"], "Minskar": FILL["down"],
                                                   "Aldrig köpt": FILL["never"]}).fillna(""), subset=["Status"]).format(
@@ -425,7 +458,7 @@ with t3:
                      "Aldrig köpt": int((ST[idx, kk] == "never").sum())})
     cdf = pd.DataFrame(crow).sort_values(f"Försäljning {yr}", ascending=False)
     cr = st.columns([5, 1.4], vertical_alignment="center")
-    cr[0].caption("Försäljning, köpande kunder och tappade kunder per kategori för valt urval.")
+    cr[0].caption(f"{len(cdf)} kategorier. Försäljning, köpande kunder och tappade kunder för valt urval.")
     with cr[1]:
         ccols = col_picker("kategorier", "Kategorier", list(cdf.columns), ["Kategori"], yr)
     cst = cdf.style.format({f"Försäljning {yr}": kr, f"Försäljning {yr - 1}": kr, "Förändring %": pct_txt,
@@ -471,18 +504,25 @@ with t4:
         running_tb = ty == today.year
         per_opts = ["all"] + list(range(12))
         per_lbl = {"all": f"Helår {ty}", **{i: f"{MON_SV[i]} {ty}" for i in range(12)}}
+        per_opts = ["ytd", *per_opts]
+        per_lbl = {"ytd": f"Hittills {ty}", **per_lbl}
         if st.session_state.get("tb_per") not in per_opts or st.session_state.get("tb_year_prev") != ty:
-            st.session_state["tb_per"] = today.month - 1 if running_tb else "all"   # förval: innevarande månad
+            # Hittills i år, inte den månad som just har börjat.
+            st.session_state["tb_per"] = "ytd" if running_tb else "all"
             st.session_state["tb_year_prev"] = ty
         tp = tc[1].selectbox("Period", per_opts, format_func=lambda o: per_lbl[o], key="tb_per",
                              label_visibility="collapsed")
         tc[2].caption("TB% = täckningsbidrag / försäljning exkl. moms (Fortnox TB%). Jämförs med samma period "
-                      "föregående år. Gäller alla kunder – sök och urval ovan påverkar inte fliken.")
+                      "föregående år. Sök, urval och säljare påverkar inte fliken — TB är inte uppdelat per kund.")
 
         def tb_vals(d_, per):
             """(försäljning, TB) för en kategori och ett år under vald period."""
             n_, t_ = d_.get("net") or [0.0] * 12, d_.get("tb") or [0.0] * 12
-            return (sum(n_), sum(t_)) if per == "all" else (n_[per], t_[per])
+            if per == "all":
+                return sum(n_), sum(t_)
+            if per == "ytd":
+                return sum(n_[:today.month]), sum(t_[:today.month])
+            return n_[per], t_[per]
 
         cur_cats, prev_cats = TBY[ty]["cats"], (TBY.get(ty - 1) or {}).get("cats", {})
         rows_tb = []
@@ -520,6 +560,7 @@ with t4:
                      pct2(best["TB%"]) if best is not None else None, delta_color="off", delta_arrow="off")
         kk[4].metric("Lägst TB%", worst["Produktkategori"] if worst is not None else "–",
                      pct2(worst["TB%"]) if worst is not None else None, delta_color="off", delta_arrow="off")
+        st.caption(f"{len(tdf)} kategorier med försäljning i vald period, plus summaraden.")
 
         summa = pd.DataFrame([{"Produktkategori": f"Summa ({len(tdf)} kategorier)", "Försäljning (kr)": tot_net,
                                "TB (kr)": tot_tb, "TB%": tot_pct, "Andel av TB": 1.0 if len(tdf) else None,
@@ -556,7 +597,12 @@ with t4:
                                 "Förändring": "Förändring (p.e.)"})
         xl["Försäljning (kr)"] = xl["Försäljning (kr)"].round(0)
         xl["TB (kr)"] = xl["TB (kr)"].round(0)
-        per_file = "Helar" if tp == "all" else f"{tp + 1:02d}"
+        if tp == "all":
+            per_file = "Helar"
+        elif tp == "ytd":
+            per_file = "Hittills"
+        else:
+            per_file = f"{int(tp) + 1:02d}"
         st.download_button("Ladda ner TB% som Excel", excel_bytes(xl, f"TB {ty}"), f"TB_per_kategori_{ty}_{per_file}.xlsx",
                            key="dl_tb")
         upd = TBY[ty].get("updatedAt", "")

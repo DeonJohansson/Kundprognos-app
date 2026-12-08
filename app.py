@@ -1,26 +1,23 @@
-"""Optinord rapporter – en Streamlit-app med flera sidor.
+"""OptiNord AB — en rapport, fyra sidor, samma utseende.
 
 Sidor:
-    Kundprognos 2026  – views/kundprognos.py  (data från det privata repot Kundprognos-2026)
-    GAP-analys        – views/gap_analys.py   (gap_report.json i Kundprognos-2026, synkas av GitHub Actions)
+    Översikt                 – views/oversikt.py
+    Försäljning och kunder   – views/forsaljning.py
+    Pipeline och aktivitet   – views/pipeline.py   (url /salesforce, oförändrad callback)
+    GAP-analys               – views/gap_analys.py
 
-    Fortnox-dashboard – views/dashboard_fortnox.py
-    Salesforce        – views/dashboard_salesforce.py
-
-Streamlit Secrets (TOML):
-    APP_PASSWORD = "..."          # lösenord för hela appen
-    GITHUB_TOKEN = "..."          # läs/skriv-nyckel till Kundprognos-2026 (Kundprognos och GAP-analys)
-
-    [dashboard]                   # Fortnox-dashboard och Salesforce (samma värden som i gamla optinord-dashboard)
-    FORTNOX_CLIENT_ID = "..."
-    ...
+Lösenord och datakällor är oförändrade. APP_PASSWORD och GITHUB_TOKEN ligger i Secrets.
 """
 import hmac
 import os
 
 import streamlit as st
 
-st.set_page_config(page_title="Optinord rapporter", page_icon="📊", layout="wide")
+from views.repo_io import clear_cached_data, salesperson_names
+from views.theme import inject
+
+st.set_page_config(page_title="OptiNord", page_icon="📊", layout="wide", initial_sidebar_state="expanded")
+inject()
 
 try:
     if "APP_PASSWORD" in st.secrets:
@@ -36,7 +33,8 @@ def check_password():
         st.stop()
     if st.session_state.get("auth_ok"):
         return
-    st.title("Optinord rapporter")
+    st.title("OptiNord AB")
+    st.caption("Ledningsrapport")
     with st.form("login"):
         given = st.text_input("Lösenord", type="password")
         if st.form_submit_button("Logga in"):
@@ -49,17 +47,24 @@ def check_password():
 
 check_password()
 
+names = salesperson_names()
+with st.sidebar:
+    st.markdown("<p class='on-brand'>OptiNord AB</p>", unsafe_allow_html=True)
+    st.caption("Ledningsrapport")
+    st.selectbox("Säljare", ["Alla", *names], key="salesperson",
+                 help="Gäller alla sidor. Varje säljare ser sina egna kunder, sin pipeline och sina aktiviteter.")
+    st.selectbox("Jag är", ["— välj —", *names], key="actor",
+                 help="Namnet skrivs i ändringsloggen när du sparar säljare eller mål.")
+    if st.button("Uppdatera data", width="stretch"):
+        clear_cached_data()
+        st.rerun()
+
 HERE = os.path.dirname(os.path.abspath(__file__))
 V = os.path.join(HERE, "views")
-pages = {
-    "Rapporter": [
-        st.Page(os.path.join(V, "kundprognos.py"), title="Kundprognos 2026", icon="📊", url_path="kundprognos",
-                default=True),
-        st.Page(os.path.join(V, "gap_analys.py"), title="GAP-analys", icon="🧩", url_path="gap-analys"),
-    ],
-    "Optinord dashboard": [
-        st.Page(os.path.join(V, "dashboard_fortnox.py"), title="Fortnox", icon="📈", url_path="dashboard"),
-        st.Page(os.path.join(V, "dashboard_salesforce.py"), title="Salesforce", icon="☁️", url_path="salesforce"),
-    ],
-}
+pages = [
+    st.Page(os.path.join(V, "oversikt.py"), title="Översikt", icon="📊", url_path="oversikt", default=True),
+    st.Page(os.path.join(V, "forsaljning.py"), title="Försäljning och kunder", icon="🧾", url_path="forsaljning"),
+    st.Page(os.path.join(V, "pipeline.py"), title="Pipeline och aktivitet", icon="🎯", url_path="salesforce"),
+    st.Page(os.path.join(V, "gap_analys.py"), title="GAP-analys", icon="🧩", url_path="gap-analys"),
+]
 st.navigation(pages).run()
