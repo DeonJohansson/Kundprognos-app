@@ -1,26 +1,27 @@
-# Optinord rapporter
+# OptiNord AB
 
-En Streamlit-app med fyra sidor, ett gemensamt lösenord och en meny i sidofältet:
+En Streamlit-rapport för ledningsgruppen. Ett lösenord, en sidomeny, samma utseende på alla sidor.
 
-| Sida | Kod | Data |
+| Sida | Kod | Innehåll |
 |---|---|---|
-| Kundprognos 2026 | `views/kundprognos.py` | privata repot Kundprognos-2026 (synkas från Fortnox av GitHub Actions) |
-| GAP-analys | `views/gap_analys.py` | `gap_report.json` i Kundprognos-2026 (synkas från Fortnox av GitHub Actions) |
-| Fortnox-dashboard | `views/dashboard_fortnox.py` | Fortnox direkt |
-| Salesforce | `views/dashboard_salesforce.py` | Salesforce direkt |
+| Översikt | `views/oversikt.py` | Försäljning i år och denna månad, GP, NP-platshållare, månadsgraf, säljare, att göra |
+| Försäljning och kunder | `views/forsaljning.py` | Kundprognos, nya kunder, ändringslogg, månad mot budget |
+| Pipeline och aktivitet | `views/pipeline.py` | Salesforce-pipeline och Strety-aktivitet (`/salesforce`) |
+| GAP-analys | `views/gap_analys.py` | Kategorimatris, gap-lista, kategorier, TB% |
 
-Koden innehåller ingen kunddata och inga nycklar. Allt hemligt ligger i appens Secrets:
+Koden innehåller ingen kunddata. Datan läses från det privata repot `DeonJohansson/Kundprognos-2026` (`data.json`, `gap_report.json`, `tb.json`, `dashboard_config.json`). Manuella ändringar av säljare och mål skrivs till `overrides.json` i samma repo.
 
 ```toml
 APP_PASSWORD = "…"
 GITHUB_TOKEN = "github_pat_…"        # Kundprognos-2026, Contents: Read and write
 
 [dashboard]
-FORTNOX_CLIENT_ID = "…"
-FORTNOX_CLIENT_SECRET = "…"
-FORTNOX_REFRESH_TOKEN = "…"
-GITHUB_TOKEN = "…"                   # gist-nyckeln från gamla optinord-dashboard
+GITHUB_TOKEN = "…"                   # gist för Salesforce-token
 GIST_ID = "…"
 SALESFORCE_CONSUMER_KEY = "…"
 SALESFORCE_CONSUMER_SECRET = "…"
+# Valfritt. Saknas värdet används https://optinord-kundprognos-2026.streamlit.app/salesforce
+SALESFORCE_REDIRECT_URI = "…"
 ```
+
+Säljaren i sidomenyn filtrerar alla sidor. **Jag är** är namnet som skrivs i ändringsloggen.
