@@ -1,4 +1,4 @@
-# OptiNord AB
+# OptiNord-Dashboard
 
 En Streamlit-rapport för ledningsgruppen. Ett lösenord, en sidomeny, samma utseende på alla sidor.
 

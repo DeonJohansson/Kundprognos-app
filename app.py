@@ -1,4 +1,4 @@
-"""OptiNord AB — en rapport, fyra sidor, samma utseende.
+"""OptiNord-Dashboard — en rapport, fyra sidor, samma utseende.
 
 Sidor:
     Översikt                 – views/oversikt.py
@@ -16,7 +16,7 @@ import streamlit as st
 from views.repo_io import clear_cached_data, salesperson_names
 from views.theme import inject
 
-st.set_page_config(page_title="OptiNord", page_icon="📊", layout="wide", initial_sidebar_state="expanded")
+st.set_page_config(page_title="OptiNord-Dashboard", page_icon="📊", layout="wide", initial_sidebar_state="expanded")
 inject()
 
 try:
@@ -33,7 +33,7 @@ def check_password():
         st.stop()
     if st.session_state.get("auth_ok"):
         return
-    st.title("OptiNord AB")
+    st.title("OptiNord-Dashboard")
     st.caption("Ledningsrapport")
     with st.form("login"):
         given = st.text_input("Lösenord", type="password")
@@ -49,7 +49,7 @@ check_password()
 
 names = salesperson_names()
 with st.sidebar:
-    st.markdown("<p class='on-brand'>OptiNord AB</p>", unsafe_allow_html=True)
+    st.markdown("<p class='on-brand'>OptiNord-Dashboard</p>", unsafe_allow_html=True)
     st.caption("Ledningsrapport")
     st.selectbox("Säljare", ["Alla", *names], key="salesperson",
                  help="Gäller alla sidor. Varje säljare ser sina egna kunder, sin pipeline och sina aktiviteter.")
