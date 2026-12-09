@@ -17,6 +17,7 @@ import streamlit as st
 from views import theme
 from views.logic import (
     classify_stage,
+    is_pipeline_excluded,
     kr_int,
     opportunity_bucket,
     pct,
@@ -51,6 +52,8 @@ if "code" in st.query_params:
 
 today = dt.date.today()
 selected = st.session_state.get("salesperson") or "Alla"
+if is_pipeline_excluded(selected):
+    selected = "Alla"
 names = salesperson_names()
 
 st.title("Pipeline och aktivitet")
@@ -88,6 +91,8 @@ if st.button("Uppdatera från Salesforce"):
 
 
 def keep(owner: str) -> bool:
+    if is_pipeline_excluded(owner):
+        return False
     return person_matches(owner, selected)
 
 
@@ -196,11 +201,14 @@ else:
 
 targets = scaled_targets(start, end)
 weekly_visits = (load_config().get("weekly_visit_target") or {})
-people = list(names)
+people = [n for n in names if not is_pipeline_excluded(n)]
 for r in list(opps) + list(tasks):
-    owner = (r.get("OwnerName") or "").split(" ")[0]
-    if owner and owner not in people:
-        people.append(owner)
+    owner = r.get("OwnerName") or ""
+    if is_pipeline_excluded(owner):
+        continue
+    first = owner.split(" ")[0]
+    if first and first not in people:
+        people.append(first)
 counts = activity_counts(tasks, visits, people, start, end, selected)
 if counts.empty:
     st.caption("Inga säljare i urvalet.")

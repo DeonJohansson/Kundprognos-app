@@ -11,6 +11,17 @@ DEFAULT_SF_REDIRECT_URI = "https://optinord-kundprognos-2026.streamlit.app/sales
 
 SALESPEOPLE_ORDER = ["Darius", "Thomas", "Joanna", "Deon"]
 
+# Left out of Pipeline och aktivitet only. Match is case-insensitive on the
+# full name or the first name, so "Joanna" also matches "Joanna Johansson"
+# and "Prospect Prospect" also matches "Prospect".
+PIPELINE_EXCLUDED_OWNERS = [
+    "Joanna",
+    "Prospect Prospect",
+    "Bonnie",
+    "Fokus",
+    "Nicco",
+]
+
 MONTHS_SV = ["Januari", "Februari", "Mars", "April", "Maj", "Juni",
              "Juli", "Augusti", "September", "Oktober", "November", "December"]
 MONTHS_SHORT = ["Jan", "Feb", "Mar", "Apr", "Maj", "Jun", "Jul", "Aug", "Sep", "Okt", "Nov", "Dec"]
