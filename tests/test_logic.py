@@ -16,6 +16,7 @@ from views.logic import (
     np_figures,
     is_dial,
     is_msi,
+    is_pipeline_excluded,
     opportunity_bucket,
     pct_change,
     person_matches,
@@ -89,6 +90,33 @@ class ActivityTests(unittest.TestCase):
         self.assertTrue(person_matches("Darius Johansson", "Darius"))
         self.assertFalse(person_matches("Thomas Johansson", "Darius"))
         self.assertTrue(person_matches("Joanna Johansson", "Alla"))
+
+    def test_pipeline_exclusion_matches_first_or_full_name(self):
+        excluded = [
+            "Joanna",
+            "Joanna Johansson",
+            "Prospect",
+            "Prospect Prospect",
+            "Bonnie",
+            "Bonnie Whiteman",
+            "Fokus",
+            "Fokus A & B",
+            "Nicco",
+            "Nicco Johansson",
+            "joanna johansson",
+        ]
+        kept = ["Darius", "Darius Johansson", "Thomas Johansson", "Deon Johansson", ""]
+        for name in excluded:
+            self.assertTrue(is_pipeline_excluded(name), name)
+        for name in kept:
+            self.assertFalse(is_pipeline_excluded(name), name)
+        deals = [
+            {"OwnerName": "Thomas Johansson", "Amount": 100.0},
+            {"OwnerName": "Joanna Johansson", "Amount": 40.0},
+            {"OwnerName": "Prospect Prospect", "Amount": 10.0},
+        ]
+        kept_amount = sum(d["Amount"] for d in deals if not is_pipeline_excluded(d["OwnerName"]))
+        self.assertEqual(kept_amount, 100.0)
 
 
 class BudgetTests(unittest.TestCase):

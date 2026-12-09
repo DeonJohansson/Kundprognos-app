@@ -11,6 +11,7 @@ from views.constants import (
     CALLS_PER_DAY,
     DIALS_PER_DAY,
     MONTHS_SHORT,
+    PIPELINE_EXCLUDED_OWNERS,
     SALESPEOPLE_ORDER,
     VISITS_PER_WEEK,
 )
@@ -344,6 +345,29 @@ def person_matches(owner: Optional[str], selected: Optional[str]) -> bool:
     if not o or not s:
         return False
     return o == s or o.startswith(s + " ") or s.startswith(o + " ")
+
+
+def is_pipeline_excluded(name: Optional[str], excluded: Sequence[str] = PIPELINE_EXCLUDED_OWNERS) -> bool:
+    """True when a pipeline owner matches the exclusion list.
+
+    Comparison is case-insensitive. A list entry matches the full name or the
+    first name, so "Joanna" matches "Joanna Johansson" and "Prospect Prospect"
+    matches "Prospect".
+    """
+    raw = (name or "").strip().lower()
+    if not raw:
+        return False
+    first = raw.split()[0]
+    for item in excluded:
+        needle = (item or "").strip().lower()
+        if not needle:
+            continue
+        needle_first = needle.split()[0]
+        if raw == needle or first == needle or first == needle_first:
+            return True
+        if raw.startswith(needle + " ") or needle.startswith(raw + " "):
+            return True
+    return False
 
 
 def visits_per_week(name: str, weekly: Optional[Mapping] = None) -> float:

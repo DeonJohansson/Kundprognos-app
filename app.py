@@ -13,6 +13,7 @@ import os
 
 import streamlit as st
 
+from views.logic import is_pipeline_excluded
 from views.repo_io import clear_cached_data, salesperson_names
 from views.theme import inject
 
@@ -47,11 +48,28 @@ def check_password():
 
 check_password()
 
+def _on_pipeline_page() -> bool:
+    path = str(st.context.url or "").split("?", 1)[0].rstrip("/")
+    return path.endswith("/salesforce")
+
+
 names = salesperson_names()
 with st.sidebar:
     st.markdown("<p class='on-brand'>OptiNord-Dashboard</p>", unsafe_allow_html=True)
     st.caption("Ledningsrapport")
-    st.selectbox("Säljare", ["Alla", *names], key="salesperson",
+    seller_options = ["Alla", *names]
+    if _on_pipeline_page():
+        seller_options = [n for n in seller_options if n == "Alla" or not is_pipeline_excluded(n)]
+        # Keep the shared choice for the other pages. Pipeline cannot show these owners.
+        current = st.session_state.get("salesperson")
+        if current not in seller_options:
+            st.session_state["salesperson_held"] = current
+            st.session_state["salesperson"] = "Alla"
+    else:
+        held = st.session_state.pop("salesperson_held", None)
+        if held in seller_options and st.session_state.get("salesperson") == "Alla":
+            st.session_state["salesperson"] = held
+    st.selectbox("Säljare", seller_options, key="salesperson",
                  help="Gäller alla sidor. Varje säljare ser sina egna kunder, sin pipeline och sina aktiviteter.")
     st.selectbox("Jag är", ["— välj —", *names], key="actor",
                  help="Namnet skrivs i ändringsloggen när du sparar säljare eller mål.")
