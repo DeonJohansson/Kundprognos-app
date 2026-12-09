@@ -93,7 +93,7 @@ month_name = MONTHS_SV[today.month - 1].lower()
 
 st.title("Översikt")
 who = "alla säljare" if selected == "Alla" else selected
-st.caption(f"OptiNord AB · {today.isoformat()} · {who} · belopp exkl. moms")
+st.caption(f"OptiNord-Dashboard · {today.isoformat()} · {who} · belopp exkl. moms")
 
 if yoy is None or gap_now is None or gap_prev is None:
     yoy_line = ("samma period förra året saknas i GAP-rapporten", "flat")
